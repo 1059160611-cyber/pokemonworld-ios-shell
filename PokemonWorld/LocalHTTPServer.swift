@@ -1,8 +1,27 @@
 import Foundation
 import Network
 
-/// 极简本地 HTTP 服务：把 App 包里的 Game/ 目录挂到 http://127.0.0.1:<port>/。
+/// 极简本地 HTTP 服务：把 App 包里的 Game/ 目录挂到固定源
+/// http://127.0.0.1:47821/。
+///
+/// 为什么不在壳里直接 loadFileURL：
+/// 游戏用 localStorage 存档（pb.save.slot.*、pb.hud.layout 等二十来处），
+/// file:// 在 WKWebView 里属于不透明源，localStorage 可能整块不可用 ——
+/// 玩家会「打完一场回菜单，存档没了」。走固定端口的 127.0.0.1 http 源之后，
+/// localStorage / service worker / fetch 全部按正常网页跑，和 PWA 版一致；
+/// 固定端口保证每次启动都是同一个 origin，存档才能被下次启动读到。
+///
+/// 只做 GET/HEAD，只读包内文件；单机、只绑 127.0.0.1，不监听外网。
 final class LocalHTTPServer {
+
+    /// 固定端口，不能改成随机端口。
+    ///
+    /// localStorage 是按 origin 隔离的：`http://127.0.0.1:47821` 和
+    /// `http://127.0.0.1:51234` 是两个不同的源，存档互不可见。
+    /// 旧版用 `NWListener(using:)` 让系统随机分配端口，所以每次启动都换一个源，
+    /// 玩家一退出再进就看不到上次的存档——不是存档没写进去，是读到了另一个源。
+    /// 这个端口一旦发布就不能再改；改了等于把老玩家的存档留在旧源里。
+    static let fixedPort: UInt16 = 47821
 
     private let root: URL
     private let queue = DispatchQueue(label: "pw.localhttp")
@@ -13,11 +32,18 @@ final class LocalHTTPServer {
         self.root = root
     }
 
+    /// 起服务并返回固定端口；失败抛错，由调用方提示玩家，不再降级到 file://。
     func start() throws -> UInt16 {
         let params = NWParameters.tcp
         params.allowLocalEndpointReuse = true
+        // 只在回环上监听
         params.requiredInterfaceType = .loopback
-        let listener = try NWListener(using: params)
+        guard let fixed = NWEndpoint.Port(rawValue: Self.fixedPort) else {
+            throw NSError(domain: "PWLocalHTTPServer", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "固定端口 \(Self.fixedPort) 不合法",
+            ])
+        }
+        let listener = try NWListener(using: params, on: fixed)
         listener.newConnectionHandler = { [weak self] conn in
             self?.accept(conn)
         }
@@ -50,6 +76,8 @@ final class LocalHTTPServer {
         listener?.cancel()
         listener = nil
     }
+
+    // MARK: - 连接
 
     private func accept(_ conn: NWConnection) {
         conn.start(queue: queue)
@@ -88,6 +116,7 @@ final class LocalHTTPServer {
         path = path.removingPercentEncoding ?? path
         if path.isEmpty || path == "/" { path = "/index.html" }
 
+        // 只认包内相对路径：逐段丢掉 . 与 ..，挡掉目录穿越
         let safe = path.split(separator: "/")
             .filter { $0 != "." && $0 != ".." }
             .joined(separator: "/")
