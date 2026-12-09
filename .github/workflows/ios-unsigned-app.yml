@@ -1,7 +1,8 @@
 name: iOS unsigned app
 
-# 只做一件事：用 macOS 上的 Xcode 把壳编译成未签名的 PokemonWorld.app。
-# 游戏页面不进 CI（不入库、不联网拉），由本地注入后压成 .ipa。
+# job 1 (ubuntu): 准备 1024 AppIcon，上传 artifact
+# job 2 (macOS): 只负责用 Xcode 编译出未签名 .app，发布到 Release
+# 游戏页面不进 CI，由本地注入后压成 .ipa
 on:
   workflow_dispatch:
   push:
@@ -13,35 +14,78 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    runs-on: macos-15-intel
-    timeout-minutes: 60
-    env:
-      ICON_URL: "https://aka.doubaocdn.com/s/fWWc9Mx9p3"
-      ICON_SIZE: "16891"
+  icon:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
       - name: 准备 1024 图标
         run: |
-          set -euo pipefail
-          ICON_DIR=PokemonWorld/Assets.xcassets/AppIcon.appiconset
-          mkdir -p "$ICON_DIR"
+          set -euxo pipefail
+          mkdir -p out
           got=0
-          if curl -fL --connect-timeout 20 --max-time 120 -o /tmp/icon-512.png "$ICON_URL"; then
+          if curl -fL --connect-timeout 20 --max-time 120 -o /tmp/icon-512.png "https://aka.doubaocdn.com/s/fWWc9Mx9p3"; then
             SZ=$(wc -c < /tmp/icon-512.png | tr -d ' ')
-            echo "图标下载字节=$SZ（期望 $ICON_SIZE）"
-            if [ "$SZ" = "$ICON_SIZE" ]; then got=1; fi
+            echo "下载字节=$SZ"
+            if [ "$SZ" = "16891" ]; then got=1; fi
           else
             echo "图标下载失败"
           fi
+          python3 --version
           if [ "$got" = "1" ]; then
-            sips -z 1024 1024 /tmp/icon-512.png --out "$ICON_DIR/icon-1024.png"
-            echo "icon_source=project-512" | tee /tmp/icon_source.txt
+            python3 -m pip install --quiet --disable-pip-version-check pillow
+            python3 - <<'PY'
+          from PIL import Image
+          src = Image.open('/tmp/icon-512.png').convert('RGBA')
+          print('src', src.size)
+          src.resize((1024, 1024), Image.LANCZOS).save('out/icon-1024.png')
+          print('ok')
+          PY
+            echo "icon_source=project-512" > out/icon_source.txt
           else
-            python3 ci/make_icon.py "$ICON_DIR/icon-1024.png" 1024
-            echo "icon_source=generated-pokeball" | tee /tmp/icon_source.txt
+            python3 ci/make_icon.py out/icon-1024.png 1024
+            echo "icon_source=generated-pokeball" > out/icon_source.txt
           fi
+          python3 - <<'PY'
+          import struct
+          d = open('out/icon-1024.png','rb').read(33)
+          assert d[:8] == b'\x89PNG\r\n\x1a\n', 'not png'
+          w, h = struct.unpack('>II', d[16:24])
+          print('png', w, h)
+          assert (w, h) == (1024, 1024), 'bad size'
+          PY
+          ls -l out
+
+      - name: 上传图标 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: appicon
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+
+  build:
+    needs: icon
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 取回图标
+        uses: actions/download-artifact@v4
+        with:
+          name: appicon
+          path: /tmp/appicon
+
+      - name: 安装图标
+        run: |
+          set -euo pipefail
+          ICON_DIR=PokemonWorld/Assets.xcassets/AppIcon.appiconset
+          mkdir -p "$ICON_DIR"
+          cp /tmp/appicon/icon-1024.png "$ICON_DIR/icon-1024.png"
+          echo "icon_source=$(cat /tmp/appicon/icon_source.txt)"
+          ls -l "$ICON_DIR"
           sips -g pixelWidth -g pixelHeight "$ICON_DIR/icon-1024.png"
 
       - name: 安装 XcodeGen
@@ -96,7 +140,7 @@ jobs:
             echo "run_id=$GITHUB_RUN_ID"
             echo "commit=$GITHUB_SHA"
             echo "job_status=$JOB_STATUS"
-            echo "icon_source=$(cat /tmp/icon_source.txt 2>/dev/null || echo unknown)"
+            echo "icon_source=$(cat /tmp/appicon/icon_source.txt 2>/dev/null || echo unknown)"
             echo "--- runner ---"
             sw_vers 2>&1 || true
             xcodebuild -version 2>&1 || true
