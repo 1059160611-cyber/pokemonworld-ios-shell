@@ -11,6 +11,15 @@ permissions:
   contents: write
 
 jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Linux 环境卙断
+        run: |
+          uname -a
+          echo "runner ok"
+
   build:
     runs-on: macos-13
     timeout-minutes: 60
