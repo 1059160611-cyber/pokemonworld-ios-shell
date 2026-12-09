@@ -1,0 +1,37 @@
+name: PokemonWorld
+options:
+  bundleIdPrefix: com.pokemonworld
+  deploymentTarget:
+    iOS: "13.0"
+  createIntermediateGroups: true
+  minimumXcodeGenVersion: "2.35.0"
+settings:
+  base:
+    MARKETING_VERSION: "1.4.0"
+    CURRENT_PROJECT_VERSION: "21"
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "13.0"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  PokemonWorld:
+    type: application
+    platform: iOS
+    sources:
+      - path: PokemonWorld/AppDelegate.swift
+      - path: PokemonWorld/GameViewController.swift
+      - path: PokemonWorld/LocalHTTPServer.swift
+      - path: PokemonWorld/Assets.xcassets
+      # Game 作为「文件夹引用」整体塞进 bundle
+      - path: PokemonWorld/Game
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pokemonworld.ios
+        PRODUCT_NAME: PokemonWorld
+        INFOPLIST_FILE: PokemonWorld/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
