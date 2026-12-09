@@ -1,7 +1,7 @@
-run_id=48226301993
-commit=4f5eb93c20d31f10d4d0884e400d9f34e7881b49
-job_status=failure
-icon_source=unknown
+run_id=48226559992
+commit=a1dc7e21b8b350ea75d5f3506b9b44af75424447
+job_status=success
+icon_source=icon_source=project-512
 --- runner ---
 ProductName:		macOS
 ProductVersion:		15.7.9
@@ -9,10 +9,31 @@ BuildVersion:		24G830
 Xcode 16.4
 Build version 16F6
 --- app ---
-ls: build/Release-iphoneos/PokemonWorld.app: No such file or directory
-build/Release-iphoneos/PokemonWorld.app/PokemonWorld: cannot open `build/Release-iphoneos/PokemonWorld.app/PokemonWorld' (No such file or directory)
-fatal error: /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/lipo: can't open input file: build/Release-iphoneos/PokemonWorld.app/PokemonWorld (No such file or directory)
-unzip:  cannot find or open build/PokemonWorld-unsigned.ipa, build/PokemonWorld-unsigned.ipa.zip or build/PokemonWorld-unsigned.ipa.ZIP.
+total 960
+-rw-r--r--  1 runner  staff    8337 Dec  9 04:12 AppIcon60x60@2x.png
+-rw-r--r--  1 runner  staff   10452 Dec  9 04:12 AppIcon76x76@2x~ipad.png
+-rw-r--r--  1 runner  staff  254879 Dec  9 04:13 Assets.car
+drwxr-xr-x  3 runner  staff      96 Dec  9 04:12 Game
+-rw-r--r--  1 runner  staff    1561 Dec  9 04:13 Info.plist
+-rw-r--r--  1 runner  staff       8 Dec  9 04:13 PkgInfo
+-rwxr-xr-x  1 runner  staff  197712 Dec  9 04:12 PokemonWorld
+build/Release-iphoneos/PokemonWorld.app/PokemonWorld: Mach-O 64-bit executable arm64
+Non-fat file: build/Release-iphoneos/PokemonWorld.app/PokemonWorld is architecture: arm64
+Archive:  build/PokemonWorld-unsigned.ipa
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        0  12-09-2026 04:13   Payload/
+        0  12-09-2026 04:13   Payload/PokemonWorld.app/
+     8337  12-09-2026 04:13   Payload/PokemonWorld.app/AppIcon60x60@2x.png
+   197712  12-09-2026 04:13   Payload/PokemonWorld.app/PokemonWorld
+        0  12-09-2026 04:13   Payload/PokemonWorld.app/Game/
+      516  12-09-2026 04:13   Payload/PokemonWorld.app/Game/index.html
+   254879  12-09-2026 04:13   Payload/PokemonWorld.app/Assets.car
+    10452  12-09-2026 04:13   Payload/PokemonWorld.app/AppIcon76x76@2x~ipad.png
+     1561  12-09-2026 04:13   Payload/PokemonWorld.app/Info.plist
+        8  12-09-2026 04:13   Payload/PokemonWorld.app/PkgInfo
+---------                     -------
+   473465                     10 files
 --- appzip ---
-shasum: build/Release-iphoneos/PokemonWorld-unsigned.app.zip: No such file or directory
-ls: build/Release-iphoneos/PokemonWorld-unsigned.app.zip: No such file or directory
+d2454518b5523b2ef46d6428344cc3548e483903b8d93c3f2ae03d3919e7ddec  build/Release-iphoneos/PokemonWorld-unsigned.app.zip
+-rw-r--r--  1 runner  staff  274586 Dec  9 04:13 build/Release-iphoneos/PokemonWorld-unsigned.app.zip
