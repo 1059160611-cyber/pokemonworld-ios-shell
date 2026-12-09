@@ -1,161 +1,98 @@
-name: iOS unsigned app
+name: iOS unsigned ipa
 
-# job 1 (ubuntu): 准备 1024 AppIcon，上传 artifact
-# job 2 (macOS): 只负责用 Xcode 编译出未签名 .app，发布到 Release
-# 游戏页面不进 CI，由本地注入后压成 .ipa
+# 没有 Mac 也能出真正的 .ipa：GitHub 的 macOS runner 自带 Xcode。
+# 游戏页面 79MB，不提交进 git；构建时从 Release 资产下载，再灌进 App。
+# 产物是未签名 ipa，玩家用 Sideloadly / AltStore / ESign 自签安装。
 on:
   workflow_dispatch:
+    inputs:
+      game_page_url:
+        description: "游戏页面 index.html 的下载地址（留空用默认 Release 资产）"
+        required: false
+        type: string
   push:
     paths:
-      - ".github/workflows/ios-unsigned-app.yml"
-      - "ci/trigger.txt"
+      - "PokemonWorld/**"
+      - "build_ipa.sh"
+      - "project.yml"
+      - ".github/workflows/ios-unsigned-*.yml"
 
 permissions:
   contents: write
 
+env:
+  RELEASE_TAG: ios-1.4.1
+  GAME_PAGE_URL: ${{ github.event.inputs.game_page_url || 'https://github.com/1059160611-cyber/pokemonworld-ios-shell/releases/download/game-page-1.4.1/index.html' }}
+
 jobs:
-  icon:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: 准备 1024 图标
-        run: |
-          set -euxo pipefail
-          mkdir -p out
-          got=0
-          if curl -fL --connect-timeout 20 --max-time 120 -o /tmp/icon-512.png "https://aka.doubaocdn.com/s/fWWc9Mx9p3"; then
-            SZ=$(wc -c < /tmp/icon-512.png | tr -d ' ')
-            echo "下载字节=$SZ"
-            if [ "$SZ" = "16891" ]; then got=1; fi
-          else
-            echo "图标下载失败"
-          fi
-          python3 --version
-          if [ "$got" = "1" ]; then
-            python3 -m pip install --quiet --disable-pip-version-check pillow
-            python3 - <<'PY'
-          from PIL import Image
-          src = Image.open('/tmp/icon-512.png').convert('RGBA')
-          print('src', src.size)
-          src.resize((1024, 1024), Image.LANCZOS).save('out/icon-1024.png')
-          print('ok')
-          PY
-            echo "icon_source=project-512" > out/icon_source.txt
-          else
-            python3 ci/make_icon.py out/icon-1024.png 1024
-            echo "icon_source=generated-pokeball" > out/icon_source.txt
-          fi
-          python3 - <<'PY'
-          import struct
-          d = open('out/icon-1024.png','rb').read(33)
-          assert d[:8] == b'\x89PNG\r\n\x1a\n', 'not png'
-          w, h = struct.unpack('>II', d[16:24])
-          print('png', w, h)
-          assert (w, h) == (1024, 1024), 'bad size'
-          PY
-          ls -l out
-
-      - name: 上传图标 artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: appicon
-          path: out/
-          if-no-files-found: error
-          retention-days: 7
-
   build:
-    needs: icon
-    runs-on: macos-15-intel
+    runs-on: macos-14
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: 取回图标
-        uses: actions/download-artifact@v4
-        with:
-          name: appicon
-          path: /tmp/appicon
-
-      - name: 安装图标
+      - name: 准备游戏页面
         run: |
           set -euo pipefail
-          ICON_DIR=PokemonWorld/Assets.xcassets/AppIcon.appiconset
-          mkdir -p "$ICON_DIR"
-          cp /tmp/appicon/icon-1024.png "$ICON_DIR/icon-1024.png"
-          echo "icon_source=$(cat /tmp/appicon/icon_source.txt)"
-          ls -l "$ICON_DIR"
-          sips -g pixelWidth -g pixelHeight "$ICON_DIR/icon-1024.png"
+          F=PokemonWorld/Game/index.html
+          mkdir -p "$(dirname "$F")"
+          SZ=0
+          if [ -f "$F" ]; then SZ=$(wc -c < "$F" | tr -d ' '); fi
+          if [ "$SZ" -lt 1000000 ]; then
+            echo "仓库内没有完整页面（${SZ} bytes），从 Release 资产下载"
+            curl -fL --retry 3 --connect-timeout 30 --max-time 600 \
+              "$GAME_PAGE_URL" -o "$F"
+          else
+            echo "仓库内已有完整页面，直接用"
+          fi
+          SZ=$(wc -c < "$F" | tr -d ' ')
+          echo "index.html = ${SZ} bytes"
+          test "$SZ" -gt 50000000 || { echo "::error::页面太小，不是完整游戏"; exit 1; }
+          head -c 80 "$F" | grep -qi '<!doctype html' || { echo "::error::不是 HTML"; exit 1; }
 
       - name: 安装 XcodeGen
         run: brew install xcodegen
 
-      - name: 工具链版本
+      - name: 显示工具链
         run: |
           xcodebuild -version
           xcodegen --version
-          sw_vers
 
-      - name: 编译并打未签名 ipa
+      - name: 编译 + 打包未签名 ipa
         run: bash build_ipa.sh
 
-      - name: 校验 .app 结构
+      - name: 校验 ipa 里的真实页面
         run: |
           set -euo pipefail
-          APP=build/Release-iphoneos/PokemonWorld.app
-          test -f "$APP/Info.plist" || { echo "::error::缺 Info.plist"; exit 1; }
-          test -f "$APP/PokemonWorld" || { echo "::error::缺可执行文件"; exit 1; }
-          test -f "$APP/Game/index.html" || { echo "::error::缺 Game 目录"; exit 1; }
-          test -f "$APP/Assets.car" || { echo "::error::缺 Assets.car"; exit 1; }
-          if [ -d "$APP/_CodeSignature" ]; then echo "::error::带签名，不是未签名包"; exit 1; fi
-          file "$APP/PokemonWorld"
-          lipo -info "$APP/PokemonWorld" || true
+          IPA=build/PokemonWorld-unsigned.ipa
+          test -f "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/PokemonWorld.app/Game/index.html'
+          rm -rf /tmp/pwipa && mkdir -p /tmp/pwipa
+          unzip -q "$IPA" -d /tmp/pwipa
+          APP=/tmp/pwipa/Payload/PokemonWorld.app
+          SZ=$(wc -c < "$APP/Game/index.html" | tr -d ' ')
+          echo "ipa 内页面 = ${SZ} bytes"
+          test "$SZ" -gt 50000000 || { echo "::error::ipa 里不是完整游戏页面"; exit 1; }
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
-          ls -lh "$APP"
+          ls -lh "$IPA"
 
-      - name: 压成 zip 并发布 Release 资产
+      - name: 上传 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokemonWorld-unsigned-ipa
+          path: build/PokemonWorld-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: 发布到 Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          cd build/Release-iphoneos
-          rm -f PokemonWorld-unsigned.app.zip
-          zip -qry PokemonWorld-unsigned.app.zip PokemonWorld.app
-          shasum -a 256 PokemonWorld-unsigned.app.zip
-          ls -lh PokemonWorld-unsigned.app.zip
-          cd ../..
-          gh release view ios-1.4.0 >/dev/null 2>&1 || gh release create ios-1.4.0 --title "PokemonWorld 1.4.0 unsigned app" --notes "unsigned PokemonWorld.app (arm64, placeholder Game page). Inject the real game page locally, then zip into .ipa."
-          gh release upload ios-1.4.0 build/Release-iphoneos/PokemonWorld-unsigned.app.zip --clobber
-          gh release view ios-1.4.0 --json assets --jq '.assets[].name'
-
-      - name: 写构建报告并提交
-        if: always()
-        env:
-          JOB_STATUS: ${{ job.status }}
-        run: |
-          set -euo pipefail
-          {
-            echo "run_id=$GITHUB_RUN_ID"
-            echo "commit=$GITHUB_SHA"
-            echo "job_status=$JOB_STATUS"
-            echo "icon_source=$(cat /tmp/appicon/icon_source.txt 2>/dev/null || echo unknown)"
-            echo "--- runner ---"
-            sw_vers 2>&1 || true
-            xcodebuild -version 2>&1 || true
-            echo "--- app ---"
-            ls -l build/Release-iphoneos/PokemonWorld.app 2>&1 || true
-            file build/Release-iphoneos/PokemonWorld.app/PokemonWorld 2>&1 || true
-            lipo -info build/Release-iphoneos/PokemonWorld.app/PokemonWorld 2>&1 || true
-            unzip -l build/PokemonWorld-unsigned.ipa 2>&1 | head -15 || true
-            echo "--- appzip ---"
-            shasum -a 256 build/Release-iphoneos/PokemonWorld-unsigned.app.zip 2>&1 || true
-            ls -l build/Release-iphoneos/PokemonWorld-unsigned.app.zip 2>&1 || true
-          } > ios-build-report.txt 2>&1
-          cat ios-build-report.txt
-          git config user.name "ci-bot"
-          git config user.email "ci-bot@users.noreply.github.com"
-          git add ios-build-report.txt
-          git commit -m "ci: build report run=$GITHUB_RUN_ID" || true
-          git push || true
+          IPA=build/PokemonWorld-unsigned.ipa
+          gh release view "$RELEASE_TAG" >/dev/null 2>&1 || \
+            gh release create "$RELEASE_TAG" --title "PokemonWorld 1.4.1 unsigned IPA" \
+              --notes "iOS 1.4.1：固定本地服务端口 47821，修复退出后存档消失。未签名 ipa，玩家自签。"
+          gh release upload "$RELEASE_TAG" "$IPA" --clobber
+          gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | [.name,.size] | @tsv'
