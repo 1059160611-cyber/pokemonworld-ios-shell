@@ -1,19 +1,18 @@
-run_id=48226017955
-commit=c135182d508d56f1709533dbc5be8d6933508ae1
+run_id=48226301993
+commit=4f5eb93c20d31f10d4d0884e400d9f34e7881b49
 job_status=failure
+icon_source=unknown
 --- runner ---
 ProductName:		macOS
 ProductVersion:		15.7.9
 BuildVersion:		24G830
 Xcode 16.4
 Build version 16F6
---- game page ---
--rw-r--r--  1 runner  staff  516 Dec  9 04:07 PokemonWorld/Game/index.html
-5f0addd6e55262afecfdabb5c6bfaebde4d80fecf5fd0a3d46bf2ae8bd20cec0  PokemonWorld/Game/index.html
 --- app ---
 ls: build/Release-iphoneos/PokemonWorld.app: No such file or directory
 build/Release-iphoneos/PokemonWorld.app/PokemonWorld: cannot open `build/Release-iphoneos/PokemonWorld.app/PokemonWorld' (No such file or directory)
 fatal error: /Applications/Xcode_16.4.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/lipo: can't open input file: build/Release-iphoneos/PokemonWorld.app/PokemonWorld (No such file or directory)
+unzip:  cannot find or open build/PokemonWorld-unsigned.ipa, build/PokemonWorld-unsigned.ipa.zip or build/PokemonWorld-unsigned.ipa.ZIP.
 --- appzip ---
 shasum: build/Release-iphoneos/PokemonWorld-unsigned.app.zip: No such file or directory
 ls: build/Release-iphoneos/PokemonWorld-unsigned.app.zip: No such file or directory
