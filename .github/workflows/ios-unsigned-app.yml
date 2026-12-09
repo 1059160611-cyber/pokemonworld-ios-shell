@@ -1,0 +1,144 @@
+name: iOS unsigned app
+
+# 在 GitHub 的 macOS runner 上真编译出未签名的 PokemonWorld.app，
+# 打成 zip 放到公开 Release，供本地注入游戏页后压成 .ipa。
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/ios-unsigned-app.yml"
+      - "ci/trigger.txt"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 60
+    env:
+      GAME_URL: "https://aka.doubaocdn.com/s/c6n8fL96hU"
+      GAME_SHA: "7aeb332dec02d15671b31a47d1897dedf65038bd5ee0a333a285969599f60825"
+      GAME_SIZE: "82246353"
+      ICON_URL: "https://aka.doubaocdn.com/s/fWWc9Mx9p3"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 拉取游戏页面（sha256 强校验）
+        run: |
+          set -euo pipefail
+          rm -f /tmp/game.html
+          ok=0
+          for i in 1 2 3; do
+            echo "尝试 $i：$GAME_URL"
+            curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
+              -o /tmp/game.html "$GAME_URL" || true
+            SZ=$(wc -c < /tmp/game.html 2>/dev/null | tr -d ' ' || echo 0)
+            echo "下载大小=$SZ"
+            if [ "$SZ" = "$GAME_SIZE" ]; then ok=1; break; fi
+            sleep 10
+          done
+          GOT=$(shasum -a 256 /tmp/game.html | cut -d' ' -f1)
+          echo "sha256=$GOT"
+          echo "expected=$GAME_SHA"
+          if [ "$ok" != "1" ] || [ "$GOT" != "$GAME_SHA" ]; then
+            echo "::error::游戏页面下载/校验失败（不完整或被篡改），不构建。"
+            exit 1
+          fi
+          cp /tmp/game.html PokemonWorld/Game/index.html
+          ls -lh PokemonWorld/Game/index.html
+
+      - name: 生成 1024 图标
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --connect-timeout 30 -o /tmp/icon-512.png "$ICON_URL"
+          wc -c < /tmp/icon-512.png
+          sips -z 1024 1024 /tmp/icon-512.png --out PokemonWorld/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          sips -g pixelWidth -g pixelHeight PokemonWorld/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 工具链版本
+        run: |
+          xcodebuild -version
+          xcodegen --version
+          sw_vers
+
+      - name: 编译并打未签名 ipa
+        run: bash build_ipa.sh
+
+      - name: 校验 .app 结构
+        run: |
+          set -euo pipefail
+          APP=build/Release-iphoneos/PokemonWorld.app
+          test -f "$APP/Info.plist" || { echo "::error::缺 Info.plist"; exit 1; }
+          test -f "$APP/PokemonWorld" || { echo "::error::缺可执行文件"; exit 1; }
+          test -f "$APP/Game/index.html" || { echo "::error::缺 Game/index.html"; exit 1; }
+          file "$APP/PokemonWorld"
+          lipo -info "$APP/PokemonWorld" || true
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          ls -lh "$APP"
+          ls -lh "$APP/Game"
+          unzip -l build/PokemonWorld-unsigned.ipa | head -20
+          shasum -a 256 build/PokemonWorld-unsigned.ipa
+
+      - name: 压缩 .app 并发布 Release 资产
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd build/Release-iphoneos
+          rm -f PokemonWorld-unsigned.app.zip
+          zip -qry PokemonWorld-unsigned.app.zip PokemonWorld.app
+          shasum -a 256 PokemonWorld-unsigned.app.zip
+          ls -lh PokemonWorld-unsigned.app.zip
+          cd ../..
+          gh release view ios-1.4.0 >/dev/null 2>&1 || \
+            gh release create ios-1.4.0 --title "PokemonWorld 1.4.0 未签名 .app" \
+              --notes "未签名的 PokemonWorld.app（arm64）。本地注入游戏页后压成 .ipa，玩家用 Sideloadly / AltStore / ESign 自签安装。"
+          gh release upload ios-1.4.0 build/Release-iphoneos/PokemonWorld-unsigned.app.zip --clobber
+          gh release view ios-1.4.0 --json assets --jq '.assets[] | "asset: \\(.name) \\(.size)"'
+
+      - name: 上传 artifact（备份用）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: PokemonWorld-unsigned-app
+          path: |
+            build/Release-iphoneos/PokemonWorld-unsigned.app.zip
+            build/PokemonWorld-unsigned.ipa
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: 写构建报告并提交
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "run_id=$GITHUB_RUN_ID"
+            echo "commit=$GITHUB_SHA"
+            echo "job_status=$JOB_STATUS"
+            echo "--- runner ---"
+            sw_vers 2>&1 || true
+            xcodebuild -version 2>&1 || true
+            echo "--- game page ---"
+            ls -l PokemonWorld/Game/index.html 2>&1 || true
+            shasum -a 256 PokemonWorld/Game/index.html 2>&1 || true
+            echo "--- app ---"
+            ls -l build/Release-iphoneos/PokemonWorld.app 2>&1 || true
+            file build/Release-iphoneos/PokemonWorld.app/PokemonWorld 2>&1 || true
+            lipo -info build/Release-iphoneos/PokemonWorld.app/PokemonWorld 2>&1 || true
+            echo "--- appzip ---"
+            shasum -a 256 build/Release-iphoneos/PokemonWorld-unsigned.app.zip 2>&1 || true
+            ls -l build/Release-iphoneos/PokemonWorld-unsigned.app.zip 2>&1 || true
+          } > ios-build-report.txt 2>&1
+          cat ios-build-report.txt
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add ios-build-report.txt
+          git commit -m "ci: 构建报告 run=$GITHUB_RUN_ID" || true
+          git push || true
+        env:
+          JOB_STATUS: ${{ job.status }}
