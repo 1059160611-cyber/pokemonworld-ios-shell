@@ -1,7 +1,5 @@
 name: iOS unsigned app
 
-# 在 GitHub 的 macOS runner 上真编译出未签名的 PokemonWorld.app，
-# 打成 zip 放到公开 Release，供本地注入游戏页后压成 .ipa。
 on:
   workflow_dispatch:
   push:
@@ -14,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-13
     timeout-minutes: 60
     env:
       GAME_URL: "https://aka.doubaocdn.com/s/c6n8fL96hU"
@@ -31,8 +29,7 @@ jobs:
           ok=0
           for i in 1 2 3; do
             echo "尝试 $i：$GAME_URL"
-            curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 \
-              -o /tmp/game.html "$GAME_URL" || true
+            curl -fL --retry 3 --retry-delay 5 --connect-timeout 30 --max-time 900 -o /tmp/game.html "$GAME_URL" || true
             SZ=$(wc -c < /tmp/game.html 2>/dev/null | tr -d ' ' || echo 0)
             echo "下载大小=$SZ"
             if [ "$SZ" = "$GAME_SIZE" ]; then ok=1; break; fi
@@ -95,11 +92,9 @@ jobs:
           shasum -a 256 PokemonWorld-unsigned.app.zip
           ls -lh PokemonWorld-unsigned.app.zip
           cd ../..
-          gh release view ios-1.4.0 >/dev/null 2>&1 || \
-            gh release create ios-1.4.0 --title "PokemonWorld 1.4.0 未签名 .app" \
-              --notes "未签名的 PokemonWorld.app（arm64）。本地注入游戏页后压成 .ipa，玩家用 Sideloadly / AltStore / ESign 自签安装。"
+          gh release view ios-1.4.0 >/dev/null 2>&1 || gh release create ios-1.4.0 --title "PokemonWorld 1.4.0 unsigned app" --notes "unsigned PokemonWorld.app (arm64), inject game page locally then zip into ipa"
           gh release upload ios-1.4.0 build/Release-iphoneos/PokemonWorld-unsigned.app.zip --clobber
-          gh release view ios-1.4.0 --json assets --jq '.assets[] | "asset: \\(.name) \\(.size)"'
+          gh release view ios-1.4.0 --json assets --jq '.assets[].name'
 
       - name: 上传 artifact（备份用）
         if: always()
@@ -114,6 +109,8 @@ jobs:
 
       - name: 写构建报告并提交
         if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
         run: |
           set -euo pipefail
           {
@@ -138,7 +135,5 @@ jobs:
           git config user.name "ci-bot"
           git config user.email "ci-bot@users.noreply.github.com"
           git add ios-build-report.txt
-          git commit -m "ci: 构建报告 run=$GITHUB_RUN_ID" || true
+          git commit -m "ci: build report run=$GITHUB_RUN_ID" || true
           git push || true
-        env:
-          JOB_STATUS: ${{ job.status }}
