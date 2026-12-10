@@ -7,8 +7,8 @@ options:
   minimumXcodeGenVersion: "2.35.0"
 settings:
   base:
-    MARKETING_VERSION: "1.4.1"
-    CURRENT_PROJECT_VERSION: "22"
+    MARKETING_VERSION: "1.5.3"
+    CURRENT_PROJECT_VERSION: "24"
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "13.0"
     CODE_SIGN_STYLE: Automatic
@@ -21,7 +21,7 @@ targets:
       - path: PokemonWorld/GameViewController.swift
       - path: PokemonWorld/LocalHTTPServer.swift
       - path: PokemonWorld/Assets.xcassets
-      # Game 作为「文件夹引用」整体塞进 bundle（78MB 单页 + 图标），
+      # Game 作为「文件夹引用」整体塞进 bundle（83MB 单页 + 图标），
       # 不能当普通源码目录索引，否则 Xcode 会去解析里面的 html。
       - path: PokemonWorld/Game
         type: folder
